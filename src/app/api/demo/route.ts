@@ -21,6 +21,11 @@ function fixture(slot: number, tier: number) {
   return { ...card, id: card.id + "-D" + (slot + 1) };
 }
 export async function GET() {
+  if (!db)
+    return Response.json(
+      { error: "Demo storage is not configured (DATABASE_URL is missing)." },
+      { status: 503 },
+    );
   let key = await session();
   const rows = await db
     .select()
@@ -30,6 +35,11 @@ export async function GET() {
   return Response.json(rows.map((r) => fixture(r.slot, r.tier)));
 }
 export async function POST(req: Request) {
+  if (!db)
+    return Response.json(
+      { error: "Demo storage is not configured (DATABASE_URL is missing)." },
+      { status: 503 },
+    );
   const { slot, tier } = await req.json();
   if (
     !Number.isInteger(slot) ||

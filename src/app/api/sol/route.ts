@@ -23,7 +23,7 @@ import {
   update,
   transfer,
 } from "@metaplex-foundation/mpl-core";
-import { db } from "@/db";
+import { db as databaseClient } from "@/db";
 import { orders } from "@/db/schema";
 import bs58 from "bs58";
 import { eq, desc } from "drizzle-orm";
@@ -39,6 +39,12 @@ export async function POST(req: Request) {
       return json(null);
     if (env.SOL_DEVNET_ENABLED !== "true" || ![0, 1, 2].includes(tier))
       return json({ error: "Devnet sales disabled" }, { status: 503 });
+    const database = databaseClient;
+    if (!database)
+      return json(
+        { error: "Database unavailable (DATABASE_URL is not configured)." },
+        { status: 503 },
+      );
     const rows = (await manifest()).filter((r) => r.network === 0),
       pool = rows.filter((r) => r.tier === tier);
     const connection = new Connection(rpc, "finalized"),
@@ -47,7 +53,7 @@ export async function POST(req: Request) {
         .use(mplCandyMachine());
     let chosen = tier;
     if (["transfer", "reveal"].includes(action)) {
-      const [record] = await db
+      const [record] = await database
         .select()
         .from(orders)
         .where(eq(orders.asset, asset));
@@ -76,7 +82,7 @@ export async function POST(req: Request) {
     const inventory = async () => {
       const used = new Set(
         (
-          await db
+          await database
             .select({ item: orders.item })
             .from(orders)
             .where(eq(orders.tier, tier))
@@ -96,7 +102,7 @@ export async function POST(req: Request) {
       });
     }
     if (action === "feed") {
-      const recent = await db
+      const recent = await database
         .select()
         .from(orders)
         .where(eq(orders.done, 1))
@@ -127,7 +133,7 @@ export async function POST(req: Request) {
       return json(feed);
     }
     if (action === "list") {
-      const results = await db.select().from(orders).where(eq(orders.done, 1));
+      const results = await database.select().from(orders).where(eq(orders.done, 1));
       const cards = [];
       for (let i = 0; i < results.length; i += 90) {
         const batch = results.slice(i, i + 90);
@@ -190,7 +196,7 @@ export async function POST(req: Request) {
           BigInt(Number(prices[tier]) * 1e9)
       )
         throw Error("Invalid guards");
-      const [active] = await db
+      const [active] = await database
         .select()
         .from(orders)
         .where(eq(orders.active, tier));
@@ -199,7 +205,7 @@ export async function POST(req: Request) {
           (await connection.getBlockHeight()) > active.expiry + 10 &&
           !(await connection.getAccountInfo(new PublicKey(active.asset)))
         )
-          await db.delete(orders).where(eq(orders.asset, active.asset));
+          await database.delete(orders).where(eq(orders.asset, active.asset));
         else
           return json(
             { error: "Tier busy; a prior mint must settle." },
@@ -222,7 +228,7 @@ export async function POST(req: Request) {
       })
         .setBlockhash(block)
         .buildAndSign(umi);
-      await db
+      await database
         .insert(orders)
         .values({
           owner,
@@ -237,7 +243,7 @@ export async function POST(req: Request) {
       });
     }
     if (action !== "reveal") throw Error();
-    const [order] = await db
+    const [order] = await database
       .select()
       .from(orders)
       .where(eq(orders.asset, asset));
@@ -267,7 +273,7 @@ export async function POST(req: Request) {
       ).getFulfilledRandomness();
       if (!word) return json({ waiting: true });
       const hex = Buffer.from(word).toString("hex");
-      await db.transaction(async (tx) => {
+      await database.transaction(async (tx) => {
         const [locked] = await tx
           .select()
           .from(orders)
@@ -306,13 +312,13 @@ export async function POST(req: Request) {
         uri: entry.uri,
       }).sendAndConfirm(umi, { confirm: { commitment: "finalized" } });
       if (!result.result.value.err)
-        await db
+        await database
           .update(orders)
           .set({ signature: bs58.encode(result.signature) })
           .where(eq(orders.asset, asset));
       return json({ waiting: true });
     }
-    await db
+    await database
       .update(orders)
       .set({ active: null, done: 1 })
       .where(eq(orders.asset, asset));

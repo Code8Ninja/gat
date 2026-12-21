@@ -102,7 +102,7 @@ export default function Home() {
   useEffect(() => {
     R(matchMedia("(prefers-reduced-motion: reduce)").matches);
     fetch("/api/demo")
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : []))
       .then(D)
       .catch(() => {});
     function back() {
@@ -213,11 +213,12 @@ export default function Home() {
         method: "POST",
         body: JSON.stringify({ tier, slot: demo.length }),
       });
+      const c = await r.json().catch(() => null);
       if (!r.ok)
         throw Error(
-          "Preview unavailable or 100-preview limit reached. No funds involved.",
+          c?.error ||
+            "Preview unavailable or 100-preview limit reached. No funds involved.",
         );
-      const c = await r.json();
       D([...demo, c]);
       start(c);
     });
